@@ -45,6 +45,11 @@ try {
             $user = $userModel->authenticate($username, $password);
 
             if ($user) {
+                // Regenerar el ID de sesión tras autenticar: evita session
+                // fixation y asegura que la cookie emitida pertenece a la
+                // sesión ya autenticada.
+                session_regenerate_id(true);
+
                 // Iniciar sesión
                 $_SESSION['user_id'] = $user['id'];
                 $_SESSION['username'] = $user['username'];

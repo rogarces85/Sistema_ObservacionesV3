@@ -41,6 +41,10 @@ $SERIES_REM = [
     'SERIE D'
 ];
 
+// Serie REM prioritaria en los reportes Plazo de Entrega y Uso Validador.
+// Si el establecimiento la registro en el mes, manda sobre las demas series.
+define('SERIE_PRIORITARIA_REPORTES', 'SERIE A');
+
 // Hojas REM por Serie (codigo => nombre para mostrar en select)
 $HOJAS_POR_SERIE = [
     'SERIE A' => [

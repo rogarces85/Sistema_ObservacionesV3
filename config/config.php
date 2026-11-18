@@ -142,6 +142,10 @@ ini_set('session.cookie_httponly', 1);
 ini_set('session.use_only_cookies', 1);
 ini_set('session.use_strict_mode', 1);
 ini_set('session.cookie_samesite', 'Lax');
+// El php.ini de XAMPP trae gc_maxlifetime=1440 (24 min): demasiado corto para
+// operadores que dejan la pestaña abierta. 8 h de inactividad antes de expirar.
+ini_set('session.gc_maxlifetime', 28800);
+ini_set('session.cookie_lifetime', 28800);
 
 // cookie_secure: usar Secure solo si la peticion llega por HTTPS, salvo override por env.
 // En hosting compartido/FTP puede estar en HTTP durante la puesta en marcha.

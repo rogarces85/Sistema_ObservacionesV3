@@ -294,6 +294,14 @@ ANEXO, 13; el resto entre 5 y 14.
 | C-3 | Cambiar de año se acepta solo entre 2020 y el año siguiente al actual. | `api/auth.php:104-110` |
 | C-4 | El logout vacía `$_SESSION`, expira la cookie y destruye la sesión. | `api/auth.php:65-75` |
 
+### 3.9 Reportes Plazo de entrega / Uso de validador
+
+| # | Regla | Cita |
+|---|---|---|
+| R-1 | En las matrices **Plazo de Entrega** y **Uso de Validador**, si el establecimiento registró `SERIE A` en un mes, **solo** se agregan las filas de esa serie (aunque otras series tengan más registros). | `models/Observation.php:1000-1037, 1044-1139`, `config/constants.php:44-46` |
+| R-2 | Si no hay `SERIE A` en ese establecimiento+mes, se agregan **todas** las series registradas (criterio histórico: `MAX` de cada valor). | `models/Observation.php:1008-1022, 1049-1065` |
+| R-3 | La elección es por **establecimiento+mes**, dentro de los filtros y del alcance del rol: el CTE `base` ya aplica usuario registrador, meses, comuna y establecimiento antes de detectar la serie prioritaria. | `models/Observation.php:978-998, 1047-1048` |
+
 ---
 
 ## 4. Matriz de autorización

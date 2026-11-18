@@ -7,6 +7,13 @@
 require_once 'config/config.php';
 require_once 'config/constants.php';
 
+// Nunca aceptar credenciales por GET: quedarían en la URL, el historial y
+// los logs del servidor. Se limpia la URL y se vuelve al login normal.
+if (isset($_GET['username']) || isset($_GET['password'])) {
+    header('Location: index.php');
+    exit;
+}
+
 if (isset($_GET['logout'])) {
     $_SESSION = [];
     if (ini_get('session.use_cookies')) {
@@ -18,8 +25,14 @@ if (isset($_GET['logout'])) {
     exit;
 }
 
-// Si no hay sesión activa, mostrar login
-if (!isset($_SESSION['logged_in']) || $_SESSION['logged_in'] !== true) {
+// Si no hay sesión activa o está incompleta, mostrar login
+if (
+    !isset($_SESSION['logged_in']) || $_SESSION['logged_in'] !== true ||
+    !isset($_SESSION['user_id']) || !isset($_SESSION['rol'])
+) {
+    // Sesión inválida o a medio construir: limpiar para no dejar
+    // residuos que hagan fallar a las vistas con "Undefined array key".
+    $_SESSION = [];
     include 'views/login.php';
     exit;
 }

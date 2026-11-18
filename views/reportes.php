@@ -312,12 +312,20 @@ const EXPORT_REPORT_TYPES = {
     'tab-hoja': 'hoja_detalle'
 };
 
+// El boton PDF de la cabecera exporta la matriz en estas pestanas; en el resto
+// sigue exportando el reporte detallado de observaciones.
+const PDF_REPORT_TYPES = {
+    'tab-plazos': 'plazo_matriz',
+    'tab-validador': 'validador_matriz'
+};
+
 // ============================================
 // Tab Switching (Bootstrap)
 // ============================================
 
 function onTabShown(tabId) {
     location.hash = tabId;
+    actualizarBotonPdf(tabId);
 
     if (tabDataLoaded[tabId]) return;
 
@@ -334,6 +342,18 @@ function onTabShown(tabId) {
         renderTabChart(tabId, cachedData);
         tabDataLoaded[tabId] = true;
     }
+}
+
+/** Ajusta la etiqueta del boton PDF segun la pestana activa. */
+function actualizarBotonPdf(tabId) {
+    const boton = document.getElementById('btnExportPdf');
+    if (!boton) return;
+
+    const esMatriz = Object.prototype.hasOwnProperty.call(PDF_REPORT_TYPES, tabId);
+    boton.innerHTML = '<i class="ti ti-file-type-pdf me-1"></i>' + (esMatriz ? 'Exportar PDF' : 'PDF Detallado');
+    boton.title = esMatriz
+        ? 'Exportar la matriz visible a PDF'
+        : 'Exportar el reporte detallado de observaciones';
 }
 
 // ============================================
@@ -875,7 +895,7 @@ document.addEventListener('DOMContentLoaded', () => {
     document.getElementById('btnApplyFilters').addEventListener('click', loadErrorReports);
     document.getElementById('btnClearFilters').addEventListener('click', clearFilters);
     document.getElementById('btnExportExcel').addEventListener('click', exportActiveReportExcel);
-    document.getElementById('btnExportPdf').addEventListener('click', exportDetailedPdf);
+    document.getElementById('btnExportPdf').addEventListener('click', exportPdf);
 
     // PNG de la matriz visible
     document.querySelectorAll('[data-png-informe]').forEach(btn => {
@@ -927,11 +947,13 @@ function exportActiveReportExcel(evento) {
     descargarArchivo('api/export.php?' + params.toString(), { boton: evento?.currentTarget });
 }
 
-function exportDetailedPdf(evento) {
+function exportPdf(evento) {
+    const activeTab = document.querySelector('.tab-pane.active')?.id || 'tab-errores-est';
     const params = getExportFilters();
     params.set('format', 'pdf');
-    params.set('report_type', 'detallado');
-    descargarArchivo('api/export.php?' + params.toString(), { boton: evento?.currentTarget });
+    params.set('report_type', PDF_REPORT_TYPES[activeTab] || 'detallado');
+    descargarArchivo('api/export.php?' + params.toString(), { boton: evento?.currentTarget })
+        .then(() => actualizarBotonPdf(document.querySelector('.tab-pane.active')?.id));
 }
 
 /** PNG de la matriz visible (pestañas Plazos Entrega / Uso Validador). */

@@ -543,7 +543,7 @@ class Exporter
             $sheet->getStyle($col . $row)->getFont()->setBold(true);
             $sheet->getStyle($col . $row)->getFill()
                 ->setFillType(Fill::FILL_SOLID)
-                ->getStartColor()->setARGB('FF4B5563');
+                ->getStartColor()->setARGB(self::COLOR_NAVY_ARGB);
             $sheet->getStyle($col . $row)->getFont()->getColor()->setARGB('FFFFFFFF');
             $sheet->getStyle($col . $row)->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
             $col++;
@@ -1600,7 +1600,7 @@ class Exporter
 
         $pdf->SetFont('helvetica', 'B', 14);
         $pdf->SetTextColor(0, 51, 102);
-        $pdf->Cell(0, 7, mb_strtoupper($titulo, 'UTF-8'), 0, 1, 'C');
+        $pdf->Cell(0, 7, $titulo, 0, 1, 'C');
         $pdf->SetTextColor(0, 0, 0);
         $pdf->SetFont('helvetica', '', 10);
         $pdf->Cell(0, 5, $periodo, 0, 1, 'C');
@@ -1615,40 +1615,48 @@ class Exporter
             return $pdf->Output($filename, $dest);
         }
 
-        // ---- Tabla ----
-        $anchoMes = max(8, min(16, 150 / max(1, count($meses))));
-        $anchoEst = 100 - ($anchoMes * count($meses)) - 8;
-        if ($anchoEst < 25) $anchoEst = 25;
+        // ---- Tabla (mismo diseno que la matriz de Excel) ----
+        $nMeses = max(1, count($meses));
+        $anchoCumple = 9.0;
+        $anchoMes = min(10.0, (100.0 - 28.0 - $anchoCumple) / $nMeses);
+        $anchoEst = 100.0 - $anchoCumple - ($anchoMes * $nMeses);
+        $borde = '1px solid ' . $BORDE;
+        $estiloCab = 'background-color:' . $NAVY . ';color:#FFFFFF;font-weight:bold;border:' . $borde . ';';
 
-        $html = '<table border="0" cellpadding="3" cellspacing="0" style="width:100%;">';
-        $html .= '<thead><tr style="background-color:' . $NAVY . ';color:#FFFFFF;font-weight:bold;">';
-        $html .= '<th width="' . $anchoEst . '%" align="left">ESTABLECIMIENTO</th>';
+        $html = '<table border="0" cellpadding="2" cellspacing="0" style="width:100%;">';
+        $html .= '<thead><tr>';
+        $html .= '<th width="' . $anchoEst . '%" align="center" style="' . $estiloCab . '">ESTABLECIMIENTO</th>';
         foreach ($meses as $mes) {
-            $html .= '<th width="' . $anchoMes . '%" align="center">' . self::mesAbrev($mes) . '</th>';
+            $html .= '<th width="' . $anchoMes . '%" align="center" style="' . $estiloCab . '">' . self::mesAbrev($mes) . '</th>';
         }
-        $html .= '<th width="8%" align="center">CUMPLE</th></tr></thead><tbody>';
+        $html .= '<th width="' . $anchoCumple . '%" align="center" style="' . $estiloCab . '">CUMPLE</th></tr></thead><tbody>';
 
         foreach ($matriz['filas'] as $registro) {
             $html .= '<tr>';
-            $html .= '<td style="background-color:' . $SUAVE . ';"><b>' . htmlspecialchars($registro['nombre'], ENT_QUOTES, 'UTF-8') . '</b></td>';
+            $html .= '<td width="' . $anchoEst . '%" style="background-color:' . $SUAVE . ';border:' . $borde . ';"><b>' . htmlspecialchars($registro['nombre'], ENT_QUOTES, 'UTF-8') . '</b></td>';
             foreach ($registro['celdas'] as $estado) {
                 $fondo = $estado === 'ok' ? $VERDE : ($estado === 'falla' ? $ROJO : '#FFFFFF');
-                $html .= '<td align="center" style="background-color:' . $fondo . ';">' . self::simboloEstado($estado) . '</td>';
+                $estiloCelda = 'background-color:' . $fondo . ';border:' . $borde . ';';
+                if ($estado === 'falla') {
+                    $estiloCelda .= 'font-weight:bold;';
+                }
+                $html .= '<td width="' . $anchoMes . '%" align="center" style="' . $estiloCelda . '">' . self::simboloEstado($estado) . '</td>';
             }
             $resumen = $registro['conDatos'] ? $registro['cumple'] . '/' . $registro['conDatos'] . ' (' . round($registro['cumple'] / $registro['conDatos'] * 100) . '%)' : '-';
-            $html .= '<td align="center"><b>' . $resumen . '</b></td>';
+            $html .= '<td width="' . $anchoCumple . '%" align="center" style="border:' . $borde . ';"><b>' . $resumen . '</b></td>';
             $html .= '</tr>';
         }
 
-        $html .= '<tr style="background-color:' . $SUAVE . ';font-weight:bold;">';
-        $html .= '<td><b>CUMPLEN</b></td>';
+        $html .= '<tr>';
+        $html .= '<td width="' . $anchoEst . '%" style="background-color:' . $SUAVE . ';border:' . $borde . ';font-weight:bold;"><b>CUMPLEN</b></td>';
         foreach ($matriz['totales'] as $t) {
-            $html .= '<td align="center"><b>' . ($t['conDatos'] ? $t['ok'] . '/' . $t['conDatos'] : '-') . '</b></td>';
+            $html .= '<td width="' . $anchoMes . '%" align="center" style="background-color:' . $SUAVE . ';border:' . $borde . ';font-weight:bold;"><b>' . ($t['conDatos'] ? $t['ok'] . '/' . $t['conDatos'] : '-') . '</b></td>';
         }
-        $html .= '<td></td></tr>';
+        $html .= '<td width="' . $anchoCumple . '%" style="background-color:' . $SUAVE . ';border:' . $borde . ';"></td>';
+        $html .= '</tr>';
         $html .= '</tbody></table>';
 
-        $pdf->SetFont('helvetica', '', 7.5);
+        $pdf->SetFont('helvetica', '', $nMeses > 8 ? 7 : 8);
         $pdf->writeHTML($html, true, false, true, false, '');
 
         $pdf->Ln(2);

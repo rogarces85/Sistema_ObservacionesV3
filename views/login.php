@@ -1,6 +1,34 @@
 <?php
 $initialTheme = $_COOKIE['rem_theme'] ?? $_COOKIE['rem.theme'] ?? 'light';
 $initialTheme = in_array($initialTheme, ['light', 'dark'], true) ? $initialTheme : 'light';
+
+// Fallback sin JavaScript: si el navegador envía el formulario de forma
+// clásica (POST) porque el JS no interceptó el evento, se autentica aquí.
+// Así el login funciona aunque una extensión, el gestor de contraseñas o un
+// error de script impidan ejecutar handleLogin().
+$loginError = '';
+if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && isset($_POST['username'], $_POST['password'])) {
+    require_once __DIR__ . '/../models/User.php';
+    try {
+        $userModel = new User();
+        $user = $userModel->authenticate(trim($_POST['username']), (string) $_POST['password']);
+        if ($user) {
+            session_regenerate_id(true);
+            $_SESSION['user_id'] = $user['id'];
+            $_SESSION['username'] = $user['username'];
+            $_SESSION['nombre_completo'] = $user['nombre_completo'];
+            $_SESSION['rol'] = $user['rol'];
+            $_SESSION['year'] = (int) ($_POST['year'] ?? date('Y'));
+            $_SESSION['logged_in'] = true;
+            header('Location: index.php');
+            exit;
+        }
+        $loginError = 'Usuario o contraseña incorrectos.';
+    } catch (Throwable $e) {
+        error_log('Error en login (fallback POST): ' . $e->getMessage());
+        $loginError = 'No se pudo conectar con el servidor. Intente nuevamente.';
+    }
+}
 ?>
 <!DOCTYPE html>
 <html lang="es" data-bs-theme="<?php echo htmlspecialchars($initialTheme, ENT_QUOTES, 'UTF-8'); ?>">
@@ -76,7 +104,7 @@ $initialTheme = in_array($initialTheme, ['light', 'dark'], true) ? $initialTheme
                 <h2 class="h3 fw-bold mb-1">Iniciar sesión</h2>
                 <p class="text-secondary mb-4">Ingresa tus credenciales para continuar.</p>
 
-                <form id="loginForm" onsubmit="handleLogin(event)" autocomplete="off" novalidate>
+                <form id="loginForm" method="post" action="index.php" onsubmit="handleLogin(event)" autocomplete="off" novalidate>
                     <div class="form-floating mb-3">
                         <input type="text" name="username" id="username" class="form-control"
                             placeholder="usuario" required autocomplete="username" autofocus
@@ -112,9 +140,9 @@ $initialTheme = in_array($initialTheme, ['light', 'dark'], true) ? $initialTheme
                         <i class="ti ti-arrow-right" id="loginBtnIcon"></i>
                     </button>
 
-                    <div id="loginError" class="alert alert-danger mt-3 d-none" role="alert">
+                    <div id="loginError" class="alert alert-danger mt-3 <?php echo $loginError === '' ? 'd-none' : ''; ?>" role="alert">
                         <i class="ti ti-alert-triangle me-1"></i>
-                        <span id="loginErrorText">Credenciales inválidas.</span>
+                        <span id="loginErrorText"><?php echo $loginError !== '' ? htmlspecialchars($loginError) : 'Credenciales inválidas.'; ?></span>
                     </div>
                     <div id="loginSuccess" class="alert alert-success mt-3 d-none" role="alert">
                         <i class="ti ti-circle-check me-1"></i>

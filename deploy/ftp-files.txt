@@ -1,0 +1,27 @@
+# ============================================================================
+# Archivos a subir por FTP al servidor de trabajo.
+# Un archivo por línea, ruta relativa a la raíz del proyecto.
+# Las líneas con # se ignoran. Sube con:  .\SUBIR-FTP.ps1
+# ============================================================================
+
+# --- Código aplicativo (esta entrega) ---
+api/auth.php
+index.php
+config/config.php
+models/Database.php
+models/Exporter.php
+
+# --- Capa visual (Lotes 1-3) ---
+includes/header.php
+views/login.php
+views/observaciones.php
+views/supervision.php
+assets/css/tabler-override.css
+assets/js/theme.js
+assets/js/app.js
+
+# --- Documentación (opcional en el servidor web; el .htaccess la bloquea) ---
+# AGENTS.md
+# README.md
+
+# NUNCA subir: config/.env.local.php, vendor/, uploads/, logs/, *.bak

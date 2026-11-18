@@ -28,6 +28,8 @@
 - Corregido `models/Exporter.php`: en el PDF detallado, `$estado` se leía antes de asignarse, por lo que la etiqueta de clasificación podía tomar el estado de la fila anterior (y generaba un warning en la primera fila).
 
 ### Reportes
+- **PDF de las matrices Plazo/Validador igual al Excel**: el botón de la cabecera se adapta a la pestaña ("Exportar PDF") y genera la misma tabla del Excel (meses, SI/NO, "Cumple" con porcentaje, fila "Cumplen" y leyenda), con bordes, colores y anchos equivalentes. En las demás pestañas sigue diciendo "PDF Detallado" y exporta el reporte detallado.
+- **SERIE A prioritaria en las matrices Plazo/Validador**: si un establecimiento registró SERIE A en el mes, esas dos pestañas cuentan solo esa serie aunque existan más registros de otras series. Si no hay SERIE A, se mantiene el criterio anterior (todas las series registradas). Aplica a pantalla, PNG y exportación Excel/PDF de `plazo_matriz` / `validador_matriz`. El resto de reportes no cambia.
 - Pestañas "Plazos Entrega" y "Uso Validador" rediseñadas como informe: matriz de doble entrada (establecimiento × mes), encabezado institucional, resumen "cumple" por establecimiento, totales por mes, botón Imprimir con estilos `@media print` (A4 horizontal) y exportación a Excel y PDF del mismo contenido.
 - Las matrices respetan el filtro de mes/trimestre; sin filtro muestran solo los meses con datos, en vez de los 12 siempre.
 - El botón "Exportar Excel" de esas pestañas ya no descarga un reporte distinto del que se ve en pantalla (`plazo_matriz` / `validador_matriz`).

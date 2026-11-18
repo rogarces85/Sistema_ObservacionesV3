@@ -23,6 +23,9 @@ class Database
                 PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
                 PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
                 PDO::ATTR_EMULATE_PREPARES => false,
+                // Corta la espera si el host de BD no responde: un servidor
+                // remoto caido no debe dejar la pagina colgada indefinidamente.
+                PDO::ATTR_TIMEOUT => 5,
             ];
 
             if (defined('PDO::MYSQL_ATTR_INIT_COMMAND')) {
@@ -33,7 +36,10 @@ class Database
 
         } catch (Throwable $e) {
             error_log("Error de conexión a la base de datos: " . $e->getMessage());
-            throw new Exception("Error al conectar con la base de datos. Por favor, contacte al administrador.");
+            throw new Exception(
+                "No se pudo conectar con la base de datos. Verifique que el servidor " .
+                "de base de datos (" . DB_HOST . ") esté disponible en la red."
+            );
         }
     }
 
