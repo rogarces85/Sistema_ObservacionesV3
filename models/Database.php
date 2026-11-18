@@ -25,7 +25,8 @@ class Database
                 PDO::ATTR_EMULATE_PREPARES => false,
                 // Corta la espera si el host de BD no responde: un servidor
                 // remoto caido no debe dejar la pagina colgada indefinidamente.
-                PDO::ATTR_TIMEOUT => 5,
+                // El valor es configurable por REM_DB_TIMEOUT (default 30s).
+                PDO::ATTR_TIMEOUT => defined('DB_TIMEOUT') ? DB_TIMEOUT : 30,
             ];
 
             if (defined('PDO::MYSQL_ATTR_INIT_COMMAND')) {

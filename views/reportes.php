@@ -99,8 +99,8 @@ $mesesList = ['Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto',
                                         <button id="btnExportExcel" class="btn btn-outline-success" type="button">
                                             <i class="ti ti-file-spreadsheet me-1"></i>Exportar Excel
                                         </button>
-                                        <button id="btnExportPdf" class="btn btn-outline-danger" type="button">
-                                            <i class="ti ti-file-type-pdf me-1"></i>PDF Detallado
+                                        <button id="btnExportPdf" class="btn btn-outline-danger" type="button" title="Exportar el reporte visible a PDF">
+                                            <i class="ti ti-file-type-pdf me-1"></i>Exportar PDF
                                         </button>
                                     </div>
                                 </div>
@@ -292,18 +292,12 @@ if (typeof aplicarTopNOtros === 'undefined') {
     };
 }
 
-// Fallback: definir createStackedBarByCategory si no viene de charts.js
-if (typeof createStackedBarByCategory === 'undefined') {
-    console.warn('createStackedBarByCategory no está definida en charts.js');
-}
-
 // colorToken apunta a tokens de tokens.css: nunca hex cableado aqui.
 const TAB_CONFIG = {
     'tab-errores-est': { canvas: 'chartErroresEst', container: 'chart1Container', table: 'tableErroresEst', orientation: 'horizontal', colorToken: '--chart-series-1', label: 'Errores', key: 'errores_establecimiento' }
 };
 
-// Plazo y Validador exportan la MISMA matriz que se ve en pantalla; antes
-// descargaban un resumen distinto (fuera_plazo_establecimiento).
+// Cada pestaña exporta su propio reporte, tanto a Excel como a PDF.
 const EXPORT_REPORT_TYPES = {
     'tab-errores-est': 'errores_establecimiento',
     'tab-plazos': 'plazo_matriz',
@@ -312,20 +306,12 @@ const EXPORT_REPORT_TYPES = {
     'tab-hoja': 'hoja_detalle'
 };
 
-// El boton PDF de la cabecera exporta la matriz en estas pestanas; en el resto
-// sigue exportando el reporte detallado de observaciones.
-const PDF_REPORT_TYPES = {
-    'tab-plazos': 'plazo_matriz',
-    'tab-validador': 'validador_matriz'
-};
-
 // ============================================
 // Tab Switching (Bootstrap)
 // ============================================
 
 function onTabShown(tabId) {
     location.hash = tabId;
-    actualizarBotonPdf(tabId);
 
     if (tabDataLoaded[tabId]) return;
 
@@ -342,18 +328,6 @@ function onTabShown(tabId) {
         renderTabChart(tabId, cachedData);
         tabDataLoaded[tabId] = true;
     }
-}
-
-/** Ajusta la etiqueta del boton PDF segun la pestana activa. */
-function actualizarBotonPdf(tabId) {
-    const boton = document.getElementById('btnExportPdf');
-    if (!boton) return;
-
-    const esMatriz = Object.prototype.hasOwnProperty.call(PDF_REPORT_TYPES, tabId);
-    boton.innerHTML = '<i class="ti ti-file-type-pdf me-1"></i>' + (esMatriz ? 'Exportar PDF' : 'PDF Detallado');
-    boton.title = esMatriz
-        ? 'Exportar la matriz visible a PDF'
-        : 'Exportar el reporte detallado de observaciones';
 }
 
 // ============================================
@@ -883,6 +857,11 @@ function actualizarEncabezadoInforme(tablaId, meses) {
 // ============================================
 
 document.addEventListener('DOMContentLoaded', () => {
+    // charts.js se carga con defer: recien aca se puede comprobar si existe.
+    if (typeof createStackedBarByCategory === 'undefined') {
+        console.warn('createStackedBarByCategory no está definida en charts.js');
+    }
+
     // Tab shown event (Bootstrap)
     document.querySelectorAll('.nav-link[data-bs-toggle="tab"]').forEach(tab => {
         tab.addEventListener('shown.bs.tab', (e) => {
@@ -951,9 +930,8 @@ function exportPdf(evento) {
     const activeTab = document.querySelector('.tab-pane.active')?.id || 'tab-errores-est';
     const params = getExportFilters();
     params.set('format', 'pdf');
-    params.set('report_type', PDF_REPORT_TYPES[activeTab] || 'detallado');
-    descargarArchivo('api/export.php?' + params.toString(), { boton: evento?.currentTarget })
-        .then(() => actualizarBotonPdf(document.querySelector('.tab-pane.active')?.id));
+    params.set('report_type', EXPORT_REPORT_TYPES[activeTab] || 'detallado');
+    descargarArchivo('api/export.php?' + params.toString(), { boton: evento?.currentTarget });
 }
 
 /** PNG de la matriz visible (pestañas Plazos Entrega / Uso Validador). */

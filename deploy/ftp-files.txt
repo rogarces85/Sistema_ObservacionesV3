@@ -4,12 +4,16 @@
 # Las líneas con # se ignoran. Sube con:  .\SUBIR-FTP.ps1
 # ============================================================================
 
-# --- Código aplicativo (esta entrega) ---
+# --- Código aplicativo (entrega reportes SERIE A + PDF + exportaciones) ---
 api/auth.php
+api/export.php
 index.php
 config/config.php
+config/constants.php
 models/Database.php
 models/Exporter.php
+models/Observation.php
+views/reportes.php
 
 # --- Capa visual (Lotes 1-3) ---
 includes/header.php
@@ -17,11 +21,15 @@ views/login.php
 views/observaciones.php
 views/supervision.php
 assets/css/tabler-override.css
-assets/js/theme.js
 assets/js/app.js
+assets/js/theme.js
 
 # --- Documentación (opcional en el servidor web; el .htaccess la bloquea) ---
-# AGENTS.md
-# README.md
+# CHANGELOG.md
+# 02-DOCS/wiki/sistema/changelog.md
+# docs/spec/VERDAD-ACTUAL.md
 
-# NUNCA subir: config/.env.local.php, vendor/, uploads/, logs/, *.bak
+# NUNCA subir: config/.env.local.php, uploads/, logs/, *.bak
+# vendor/ NO se sube: en el servidor debe existir. Si falta, ejecutar:
+#   composer install --no-dev --optimize-autoloader
+# Requisitos del servidor: PHP 8.2 con mbstring, zip y gd.

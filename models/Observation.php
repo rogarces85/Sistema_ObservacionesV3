@@ -998,10 +998,10 @@ class Observation
     }
 
     /**
-     * Base comun de los reportes Plazo/Validador. Deja en el CTE `base` una fila
-     * por observacion con valor, establecimiento y la marca de serie prioritaria.
-     * El llamador agrega los filtros con aplicarFiltrosPlazoValidador() y cierra
-     * el WITH con la CTE `prioritaria`.
+     * Subconsulta base de los reportes Plazo/Validador. No usa CTE: se puede
+     * ejecutar en MySQL 5.7+ y MariaDB 10.1+. El llamador agrega los filtros
+     * con aplicarFiltrosPlazoValidador(), cierra la subconsulta y aplica
+     * sqlFiltroSeriePrioritaria().
      *
      * @param string $campoValor 'plazo_entrega' o 'usa_validador'.
      */
@@ -1011,29 +1011,45 @@ class Observation
             throw new InvalidArgumentException('Campo no soportado en reportes Plazo/Validador');
         }
 
-        $serie = SERIE_PRIORITARIA_REPORTES;
+        $serie = $this->seriePrioritaria();
 
-        return "WITH base AS (
-            SELECT o.establecimiento_id, o.mes, e.nombre, e.nombre_corto,
-                   o.{$campoValor} AS valor,
-                   (TRIM(UPPER(o.codigo_serie)) = '{$serie}') AS es_prioritaria
-            FROM observaciones o
-            INNER JOIN establecimientos e ON o.establecimiento_id = e.id
-            WHERE o.anio = ? AND o.{$campoValor} IS NOT NULL AND o.{$campoValor} != ''";
+        return "SELECT o.establecimiento_id, o.anio, o.mes, o.usuario_registro_id,
+                       e.nombre, e.nombre_corto,
+                       o.{$campoValor} AS valor,
+                       (TRIM(UPPER(o.codigo_serie)) = '{$serie}') AS es_prioritaria
+                FROM observaciones o
+                INNER JOIN establecimientos e ON o.establecimiento_id = e.id
+                WHERE o.anio = ? AND o.{$campoValor} IS NOT NULL AND o.{$campoValor} != ''";
+    }
+
+    /** Serie prioritaria, con fallback si constants.php no se actualizo en el servidor. */
+    private function seriePrioritaria(): string
+    {
+        return defined('SERIE_PRIORITARIA_REPORTES') ? SERIE_PRIORITARIA_REPORTES : 'SERIE A';
     }
 
     /**
-     * CTE que identifica los pares establecimiento+mes donde existe la serie
-     * prioritaria, a partir del CTE `base` ya construido y filtrado.
+     * Condicion que deja solo la serie prioritaria: si el establecimiento+mes
+     * registro SERIE A, la exige; si no, deja todas las series registradas.
+     * Para un registrador se compara solo contra sus propias filas; un
+     * supervisor agrega todas las filas del establecimiento+mes.
      */
-    private function sqlSeriePrioritariaCte(): string
+    private function sqlFiltroSeriePrioritaria(string $campoValor, $userRole): string
     {
-        return "),
-        prioritaria AS (
-            SELECT DISTINCT establecimiento_id, mes
-            FROM base
-            WHERE es_prioritaria = 1
-        )";
+        $serie = $this->seriePrioritaria();
+        $filtroUsuario = ($userRole === ROL_REGISTRADOR)
+            ? ' AND oa.usuario_registro_id = b.usuario_registro_id'
+            : '';
+
+        return "(b.es_prioritaria = 1 OR NOT EXISTS (
+            SELECT 1 FROM observaciones oa
+            WHERE oa.establecimiento_id = b.establecimiento_id
+              AND oa.anio = b.anio
+              AND oa.mes = b.mes
+              AND oa.{$campoValor} IS NOT NULL
+              AND oa.{$campoValor} != ''
+              AND TRIM(UPPER(oa.codigo_serie)) = '{$serie}'{$filtroUsuario}
+        ))";
     }
 
     /**
@@ -1044,25 +1060,22 @@ class Observation
     public function reportePlazoAgregado(int $anio, array $meses = [], $userId = null, $userRole = null, array $comunaIds = [], $establecimientoId = null): array
     {
         $params = [$anio];
-        $sql = $this->sqlBasePlazoValidador('plazo_entrega');
+        $sql = "SELECT per_mes.establecimiento_id AS id, per_mes.nombre, per_mes.nombre_corto,
+                       SUM(per_mes.dentro) as meses_dentro,
+                       SUM(per_mes.fuera) as meses_fuera,
+                       COUNT(*) as meses_con_datos
+                FROM (
+                    SELECT b.establecimiento_id, b.nombre, b.nombre_corto, b.mes,
+                           MAX(CASE WHEN b.valor = 'dentro_plazo' THEN 1 ELSE 0 END) as dentro,
+                           MAX(CASE WHEN b.valor = 'fuera_plazo' THEN 1 ELSE 0 END) as fuera
+                    FROM (" . $this->sqlBasePlazoValidador('plazo_entrega');
         $this->aplicarFiltrosPlazoValidador($sql, $params, $meses, $userId, $userRole, $comunaIds, $establecimientoId);
-        $sql .= $this->sqlSeriePrioritariaCte() . ",
-        per_mes AS (
-            SELECT b.establecimiento_id, b.nombre, b.nombre_corto, b.mes,
-                   MAX(CASE WHEN b.valor = 'dentro_plazo' THEN 1 ELSE 0 END) as dentro,
-                   MAX(CASE WHEN b.valor = 'fuera_plazo' THEN 1 ELSE 0 END) as fuera
-            FROM base b
-            LEFT JOIN prioritaria p ON p.establecimiento_id = b.establecimiento_id AND p.mes = b.mes
-            WHERE p.establecimiento_id IS NULL OR b.es_prioritaria = 1
-            GROUP BY b.establecimiento_id, b.nombre, b.nombre_corto, b.mes
-        )
-        SELECT establecimiento_id AS id, nombre, nombre_corto,
-               SUM(dentro) as meses_dentro,
-               SUM(fuera) as meses_fuera,
-               COUNT(*) as meses_con_datos
-        FROM per_mes
-        GROUP BY establecimiento_id, nombre, nombre_corto
-        ORDER BY meses_fuera DESC";
+        $sql .= ") b
+                    WHERE " . $this->sqlFiltroSeriePrioritaria('plazo_entrega', $userRole) . "
+                    GROUP BY b.establecimiento_id, b.nombre, b.nombre_corto, b.mes
+                ) per_mes
+                GROUP BY per_mes.establecimiento_id, per_mes.nombre, per_mes.nombre_corto
+                ORDER BY meses_fuera DESC";
         return $this->db->query($sql, $params);
     }
 
@@ -1072,18 +1085,16 @@ class Observation
     public function reportePlazoMensual(int $anio, array $meses = [], $userId = null, $userRole = null, array $comunaIds = [], $establecimientoId = null): array
     {
         $params = [$anio];
-        $sql = $this->sqlBasePlazoValidador('plazo_entrega');
+        $sql = "SELECT b.establecimiento_id AS id, b.nombre_corto, b.mes,
+                       MAX(CASE WHEN b.valor = 'dentro_plazo' THEN 1 ELSE 0 END) as dentro,
+                       MAX(CASE WHEN b.valor = 'fuera_plazo' THEN 1 ELSE 0 END) as fuera,
+                       COUNT(*) as total_observaciones
+                FROM (" . $this->sqlBasePlazoValidador('plazo_entrega');
         $this->aplicarFiltrosPlazoValidador($sql, $params, $meses, $userId, $userRole, $comunaIds, $establecimientoId);
-        $sql .= $this->sqlSeriePrioritariaCte() . "
-        SELECT b.establecimiento_id AS id, b.nombre_corto, b.mes,
-               MAX(CASE WHEN b.valor = 'dentro_plazo' THEN 1 ELSE 0 END) as dentro,
-               MAX(CASE WHEN b.valor = 'fuera_plazo' THEN 1 ELSE 0 END) as fuera,
-               COUNT(*) as total_observaciones
-        FROM base b
-        LEFT JOIN prioritaria p ON p.establecimiento_id = b.establecimiento_id AND p.mes = b.mes
-        WHERE p.establecimiento_id IS NULL OR b.es_prioritaria = 1
-        GROUP BY b.establecimiento_id, b.nombre_corto, b.mes
-        ORDER BY b.nombre_corto, FIELD(b.mes, 'Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre')";
+        $sql .= ") b
+                WHERE " . $this->sqlFiltroSeriePrioritaria('plazo_entrega', $userRole) . "
+                GROUP BY b.establecimiento_id, b.nombre_corto, b.mes
+                ORDER BY b.nombre_corto, FIELD(b.mes, 'Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre')";
         return $this->db->query($sql, $params);
     }
 
@@ -1095,25 +1106,22 @@ class Observation
     public function reporteValidadorAgregado(int $anio, array $meses = [], $userId = null, $userRole = null, array $comunaIds = [], $establecimientoId = null): array
     {
         $params = [$anio];
-        $sql = $this->sqlBasePlazoValidador('usa_validador');
+        $sql = "SELECT per_mes.establecimiento_id AS id, per_mes.nombre, per_mes.nombre_corto,
+                       SUM(per_mes.usa) as meses_usa,
+                       SUM(per_mes.no_usa) as meses_no_usa,
+                       COUNT(*) as meses_con_datos
+                FROM (
+                    SELECT b.establecimiento_id, b.nombre, b.nombre_corto, b.mes,
+                           MAX(CASE WHEN b.valor = 'si' THEN 1 ELSE 0 END) as usa,
+                           MAX(CASE WHEN b.valor = 'no' THEN 1 ELSE 0 END) as no_usa
+                    FROM (" . $this->sqlBasePlazoValidador('usa_validador');
         $this->aplicarFiltrosPlazoValidador($sql, $params, $meses, $userId, $userRole, $comunaIds, $establecimientoId);
-        $sql .= $this->sqlSeriePrioritariaCte() . ",
-        per_mes AS (
-            SELECT b.establecimiento_id, b.nombre, b.nombre_corto, b.mes,
-                   MAX(CASE WHEN b.valor = 'si' THEN 1 ELSE 0 END) as usa,
-                   MAX(CASE WHEN b.valor = 'no' THEN 1 ELSE 0 END) as no_usa
-            FROM base b
-            LEFT JOIN prioritaria p ON p.establecimiento_id = b.establecimiento_id AND p.mes = b.mes
-            WHERE p.establecimiento_id IS NULL OR b.es_prioritaria = 1
-            GROUP BY b.establecimiento_id, b.nombre, b.nombre_corto, b.mes
-        )
-        SELECT establecimiento_id AS id, nombre, nombre_corto,
-               SUM(usa) as meses_usa,
-               SUM(no_usa) as meses_no_usa,
-               COUNT(*) as meses_con_datos
-        FROM per_mes
-        GROUP BY establecimiento_id, nombre, nombre_corto
-        ORDER BY meses_no_usa DESC";
+        $sql .= ") b
+                    WHERE " . $this->sqlFiltroSeriePrioritaria('usa_validador', $userRole) . "
+                    GROUP BY b.establecimiento_id, b.nombre, b.nombre_corto, b.mes
+                ) per_mes
+                GROUP BY per_mes.establecimiento_id, per_mes.nombre, per_mes.nombre_corto
+                ORDER BY meses_no_usa DESC";
         return $this->db->query($sql, $params);
     }
 
@@ -1123,18 +1131,16 @@ class Observation
     public function reporteValidadorMensual(int $anio, array $meses = [], $userId = null, $userRole = null, array $comunaIds = [], $establecimientoId = null): array
     {
         $params = [$anio];
-        $sql = $this->sqlBasePlazoValidador('usa_validador');
+        $sql = "SELECT b.establecimiento_id AS id, b.nombre_corto, b.mes,
+                       MAX(CASE WHEN b.valor = 'si' THEN 1 ELSE 0 END) as usa,
+                       MAX(CASE WHEN b.valor = 'no' THEN 1 ELSE 0 END) as no_usa,
+                       COUNT(*) as total_observaciones
+                FROM (" . $this->sqlBasePlazoValidador('usa_validador');
         $this->aplicarFiltrosPlazoValidador($sql, $params, $meses, $userId, $userRole, $comunaIds, $establecimientoId);
-        $sql .= $this->sqlSeriePrioritariaCte() . "
-        SELECT b.establecimiento_id AS id, b.nombre_corto, b.mes,
-               MAX(CASE WHEN b.valor = 'si' THEN 1 ELSE 0 END) as usa,
-               MAX(CASE WHEN b.valor = 'no' THEN 1 ELSE 0 END) as no_usa,
-               COUNT(*) as total_observaciones
-        FROM base b
-        LEFT JOIN prioritaria p ON p.establecimiento_id = b.establecimiento_id AND p.mes = b.mes
-        WHERE p.establecimiento_id IS NULL OR b.es_prioritaria = 1
-        GROUP BY b.establecimiento_id, b.nombre_corto, b.mes
-        ORDER BY b.nombre_corto, FIELD(b.mes, 'Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre')";
+        $sql .= ") b
+                WHERE " . $this->sqlFiltroSeriePrioritaria('usa_validador', $userRole) . "
+                GROUP BY b.establecimiento_id, b.nombre_corto, b.mes
+                ORDER BY b.nombre_corto, FIELD(b.mes, 'Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre')";
         return $this->db->query($sql, $params);
     }
 

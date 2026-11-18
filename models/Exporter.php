@@ -64,6 +64,27 @@ class Exporter
                 'Ejecute "composer install --no-dev" en el servidor.'
             );
         }
+
+        // Extensiones de PHP que las librerias necesitan en tiempo de ejecucion.
+        // Sin estos chequeos el fallo aparece como un 500 opaco.
+        if (!extension_loaded('mbstring')) {
+            throw new RuntimeException(
+                'Falta la extension PHP mbstring, necesaria para exportar a Excel y PDF. ' .
+                'Instale php-mbstring y reinicie Apache/PHP.'
+            );
+        }
+        if ($necesita === 'excel' && !extension_loaded('zip')) {
+            throw new RuntimeException(
+                'Falta la extension PHP zip, necesaria para generar archivos XLSX. ' .
+                'Instale php-zip y reinicie Apache/PHP.'
+            );
+        }
+        if ($necesita === 'pdf' && !extension_loaded('gd')) {
+            throw new RuntimeException(
+                'Falta la extension PHP gd, necesaria para el PDF (logo del encabezado). ' .
+                'Instale php-gd y reinicie Apache/PHP.'
+            );
+        }
     }
 
     /**
@@ -496,16 +517,11 @@ class Exporter
     }
 
     /**
-     * Exportar reporte de errores a Excel
+     * Titulos institucionales de los reportes especificos (Excel y PDF).
      */
-    public function exportErroresExcel($data, $filename, $reportType = 'general', $download = true)
+    private static function titulosReporte(): array
     {
-        self::requerirLibreria('excel');
-
-        $spreadsheet = new Spreadsheet();
-        $sheet = $spreadsheet->getActiveSheet();
-
-        $titles = [
+        return [
             'errores_mes' => 'Reporte de Errores por Mes',
             'errores_establecimiento' => 'Reporte de Errores por Establecimiento',
             'errores_comuna' => 'Reporte de Errores por Comuna',
@@ -518,8 +534,26 @@ class Exporter
             'serie_detalle' => 'Reporte por Serie REM',
             'hoja_detalle' => 'Reporte por Hoja REM'
         ];
+    }
 
-        $title = $titles[$reportType] ?? 'Reporte de Observaciones REM';
+    /** Titulo publico para que api/export.php y el Excel usen la misma fuente. */
+    public function tituloReporte(string $reportType): string
+    {
+        $titles = self::titulosReporte();
+        return $titles[$reportType] ?? 'Reporte de Observaciones REM';
+    }
+
+    /**
+     * Exportar reporte de errores a Excel
+     */
+    public function exportErroresExcel($data, $filename, $reportType = 'general', $download = true)
+    {
+        self::requerirLibreria('excel');
+
+        $spreadsheet = new Spreadsheet();
+        $sheet = $spreadsheet->getActiveSheet();
+
+        $title = $this->tituloReporte($reportType);
 
         $sheet->setCellValue('A1', $title);
         $sheet->mergeCells('A1:C1');
@@ -820,13 +854,13 @@ class Exporter
     public static function boletinColumnas()
     {
         return [
-            ['clave' => 'comuna',          'titulo' => 'COMUNA',                    'excel' => 14, 'pdf' => 22, 'pct' => '10.8%'],
-            ['clave' => 'establecimiento', 'titulo' => 'ESTABLECIMIENTO',           'excel' => 22, 'pdf' => 32, 'pct' => '15.4%'],
-            ['clave' => 'mes',             'titulo' => 'MES',                       'excel' => 10, 'pdf' => 16, 'pct' => '7.7%'],
-            ['clave' => 'rem',             'titulo' => 'REM',                       'excel' => 12, 'pdf' => 20, 'pct' => '9.2%'],
-            ['clave' => 'detalle',         'titulo' => 'DETALLE DE LA OBSERVACION', 'excel' => 60, 'pdf' => 60, 'pct' => '46.2%'],
-            ['clave' => 'estado',          'titulo' => 'ESTADO',                    'excel' => 18, 'pdf' => 22, 'pct' => '10.8%'],
-            ['clave' => 'num',             'titulo' => 'N',                         'excel' =>  7, 'pdf' => 10, 'pct' => '3.8%'],
+            ['clave' => 'comuna',          'titulo' => 'COMUNA',                    'excel' => 14, 'pdf' => 22, 'pct' => '10.5%'],
+            ['clave' => 'establecimiento', 'titulo' => 'ESTABLECIMIENTO',           'excel' => 22, 'pdf' => 32, 'pct' => '15%'],
+            ['clave' => 'mes',             'titulo' => 'MES',                       'excel' => 10, 'pdf' => 16, 'pct' => '7.5%'],
+            ['clave' => 'rem',             'titulo' => 'REM',                       'excel' => 12, 'pdf' => 20, 'pct' => '9%'],
+            ['clave' => 'detalle',         'titulo' => 'DETALLE DE LA OBSERVACION', 'excel' => 60, 'pdf' => 60, 'pct' => '44.5%'],
+            ['clave' => 'estado',          'titulo' => 'ESTADO',                    'excel' => 18, 'pdf' => 22, 'pct' => '10%'],
+            ['clave' => 'num',             'titulo' => 'N',                         'excel' =>  7, 'pdf' => 10, 'pct' => '3.5%'],
         ];
     }
 
@@ -1144,11 +1178,60 @@ class Exporter
     }
 
     /**
+     * Cabecera del boletin en PDF con la misma composicion del Excel:
+     * logo a la izquierda, servicio/DEGI a su lado, titulo centrado, periodo,
+     * resumen ejecutivo y banda cian.
+     */
+    private function boletinEncabezadoPDF(\TCPDF $pdf, string $periodo, array $resumen): void
+    {
+        $NAVY = self::COLOR_NAVY_HEX;
+        $logo = __DIR__ . '/../assets/images/logo-boletin.png';
+        if (!file_exists($logo)) {
+            $logo = __DIR__ . '/../assets/images/logo.png';
+        }
+        if (file_exists($logo)) {
+            $pdf->Image($logo, 12, 8, 24, 0, 'PNG', '', '', false, 300, '', false, false, 0);
+        }
+
+        $pdf->SetXY(42, 9);
+        $pdf->SetFont('helvetica', 'B', 12);
+        $pdf->SetTextColor(0, 51, 102);
+        $pdf->Cell(0, 6, 'SERVICIO DE SALUD OSORNO   |   DEGI - Departamento de Estadistica', 0, 1, 'L');
+
+        $pdf->SetY(21);
+        $pdf->SetFont('helvetica', 'B', 16);
+        $pdf->Cell(0, 8, 'BOLETIN INFORMATIVO DE ERRORES REM', 0, 1, 'C');
+
+        $pdf->SetFont('helvetica', '', 10);
+        $pdf->SetTextColor(71, 85, 105);
+        $pdf->Cell(0, 5, $periodo . '   |   Emitido: ' . date('d/m/Y H:i'), 0, 1, 'C');
+
+        $resumenTexto = sprintf(
+            'Total de errores: %d     Corregidos: %d (%s%%)     Sin respuesta: %d     Establecimientos: %d     Comunas: %d',
+            $resumen['total_errores'] ?? 0,
+            $resumen['corregidos'] ?? 0,
+            $resumen['pct_corregidos'] ?? 0,
+            $resumen['sin_respuesta'] ?? 0,
+            $resumen['establecimientos'] ?? 0,
+            $resumen['comunas'] ?? 0
+        );
+        $pdf->SetFont('helvetica', 'B', 10);
+        $pdf->SetTextColor(0, 51, 102);
+        $pdf->SetFillColor(238, 247, 253);
+        $pdf->Cell(0, 6, $resumenTexto, 0, 1, 'C', true);
+
+        $pdf->SetFillColor(0, 174, 239);
+        $pdf->Rect(10, $pdf->GetY() + 1, $pdf->getPageWidth() - 20, 1.5, 'F');
+        $pdf->SetY($pdf->GetY() + 5);
+        $pdf->SetTextColor(0, 0, 0);
+    }
+
+    /**
      * Boletin Informativo de Errores REM en PDF (A4 horizontal).
      *
-     * Se emite un writeHTML por COMUNA: TCPDF descuadra los rowspan que
-     * cruzan un salto de pagina, y ademas el documento queda seccionado
-     * por comuna, que es como se presenta.
+     * Misma composicion que el Excel: un solo tableau continuo agrupado por
+     * comuna > establecimiento > mes, con el encabezado institucional, resumen,
+     * banda cian y pie de pagina del Excel.
      *
      * @param array $data filas de Observation::getBoletinErrores()
      * @param array $meta ['periodo' => string, 'resumen' => array]
@@ -1160,172 +1243,105 @@ class Exporter
         $columnas = self::boletinColumnas();
         $periodo = $meta['periodo'] ?? '';
         $resumen = $meta['resumen'] ?? [];
-
-        // Use class constants for consistency
         $NAVY = self::COLOR_NAVY_HEX;
-        $CIAN = self::COLOR_CIAN_HEX;
         $SUAVE = self::COLOR_SUAVE_HEX;
         $BORDE = self::COLOR_BORDE_HEX;
 
-        $pdf = new \TCPDF('L', 'mm', 'A4', true, 'UTF-8');
+        $pdf = new class ('L', 'mm', 'A4', true, 'UTF-8') extends \TCPDF {
+            public function Footer()
+            {
+                $this->SetY(-12);
+                $this->SetFont('helvetica', '', 8);
+                $this->SetTextColor(100, 116, 139);
+                $w = $this->getPageWidth() - 20;
+                $this->Cell($w / 3, 4, 'Boletin Informativo de Errores REM', 0, 0, 'L');
+                $this->Cell($w / 3, 4, 'Pagina ' . $this->getAliasNumPage() . ' de ' . $this->getAliasNbPages(), 0, 0, 'C');
+                $this->Cell($w / 3, 4, date('d/m/Y'), 0, 0, 'R');
+            }
+        };
+
         $pdf->SetCreator('Sistema de Observaciones REM');
         $pdf->SetAuthor('Servicio de Salud Osorno');
         $pdf->SetTitle('Boletin Informativo de Errores REM - ' . $periodo);
-
-        $pdf->SetMargins(10, 38, 10);
-        $pdf->SetHeaderMargin(0);
+        $pdf->SetMargins(10, 10, 10);
         $pdf->SetFooterMargin(12);
         $pdf->SetAutoPageBreak(true, 18);
         $pdf->setPrintHeader(false);
         $pdf->setPrintFooter(true);
         $pdf->setFooterFont(['helvetica', '', 8]);
-
         $pdf->AddPage();
 
-        // ---- Encabezado institucional ----
-        $logo = __DIR__ . '/../assets/images/logo-boletin.png';
-        if (!file_exists($logo)) {
-            $logo = __DIR__ . '/../assets/images/logo.png';
-        }
-        if (file_exists($logo)) {
-            $pdf->Image($logo, 12, 8, 26, 0, 'PNG', '', '', false, 300, '', false, false, 0);
-        }
-
-        $pdf->SetY(10);
-        $pdf->SetFont('helvetica', 'B', 13);
-        $pdf->Cell(0, 6, 'SERVICIO SALUD OSORNO', 0, 1, 'C');
-        $pdf->SetFont('helvetica', '', 9);
-        $pdf->Cell(0, 4, 'DEGI - Departamento de Estadistica', 0, 1, 'C');
-
-        // Linea de acento cian del logo
-        $pdf->SetDrawColor(0, 174, 239);
-        $pdf->SetLineWidth(0.6);
-        $pdf->Line(60, $pdf->GetY() + 2, $pdf->getPageWidth() - 60, $pdf->GetY() + 2);
-        $pdf->Ln(5);
-
-        $pdf->SetFont('helvetica', 'B', 15);
-        $pdf->SetTextColor(0, 51, 102);
-        $pdf->Cell(0, 7, 'BOLETIN INFORMATIVO DE ERRORES REM', 0, 1, 'C');
-        $pdf->SetTextColor(0, 0, 0);
-        $pdf->SetFont('helvetica', '', 10);
-        $pdf->Cell(0, 5, $periodo, 0, 1, 'C');
-        $pdf->SetFont('helvetica', '', 8);
-        $pdf->Cell(0, 4, 'Emitido: ' . date('d/m/Y H:i'), 0, 1, 'C');
-        $pdf->Ln(2);
+        $this->boletinEncabezadoPDF($pdf, $periodo, $resumen);
 
         if (empty($data)) {
             $pdf->SetFont('helvetica', '', 10);
             $pdf->Cell(0, 10, 'No se encontraron errores en el periodo seleccionado.', 0, 1, 'C');
             $this->prepararSalidaBinaria();
-            return $pdf->Output($filename, $dest);
+            $pdf->Output($filename, $dest);
+            return;
         }
 
-        // ---- Resumen ejecutivo ----
-        $resumenHtml = '<table border="0" cellpadding="4" style="width:100%;">'
-            . '<tr style="background-color:' . $SUAVE . ';">'
-            . '<td align="center" style="color:' . $NAVY . ';"><b>Total de errores:</b> ' . (int) ($resumen['total_errores'] ?? 0)
-            . ' &nbsp;&nbsp; <b>Corregidos:</b> ' . (int) ($resumen['corregidos'] ?? 0)
-            . ' (' . ($resumen['pct_corregidos'] ?? 0) . '%)'
-            . ' &nbsp;&nbsp; <b>Sin respuesta:</b> ' . (int) ($resumen['sin_respuesta'] ?? 0)
-            . ' &nbsp;&nbsp; <b>Establecimientos:</b> ' . (int) ($resumen['establecimientos'] ?? 0)
-            . ' &nbsp;&nbsp; <b>Comunas:</b> ' . (int) ($resumen['comunas'] ?? 0)
-            . '</td></tr></table>';
-        $pdf->writeHTML($resumenHtml, true, false, false, false, '');
-        $pdf->Ln(2);
+        $spans = $this->agruparJerarquia($data, $this->boletinNiveles());
 
-        // ---- Tabla por comuna ----
-        $porComuna = [];
-        foreach ($data as $row) {
-            $porComuna[$row['comuna'] ?? 'SIN COMUNA'][] = $row;
-        }
-
-        $encabezado = '<thead><tr style="background-color:' . $NAVY . '; color:#FFFFFF;">';
+        $html = '<table border="0.3" cellpadding="3" style="width:100%; border-color:' . $BORDE . ';">';
+        $html .= '<thead><tr style="background-color:' . $NAVY . '; color:#FFFFFF;">';
         foreach ($columnas as $col) {
-            $encabezado .= '<th width="' . $col['pct'] . '" align="center" style="font-weight:bold;">'
+            $html .= '<th width="' . $col['pct'] . '" align="center" style="font-weight:bold;">'
                 . htmlspecialchars($col['titulo'], ENT_QUOTES, 'UTF-8') . '</th>';
         }
-        $encabezado .= '</tr></thead>';
+        $html .= '</tr></thead><tbody>';
 
-        $primera = true;
-        foreach ($porComuna as $comuna => $filas) {
-            if (!$primera) {
-                $pdf->AddPage();
-            }
-            $primera = false;
+        foreach ($data as $idx => $row) {
+            $celdas = $this->boletinFila($row);
+            $color = $this->boletinColorEstado($row);
+            $bgEstado = '#' . substr($color['bg'], 2);
+            $fgEstado = '#' . substr($color['fg'], 2);
 
-            $pdf->SetFont('helvetica', 'B', 10);
-            $pdf->SetTextColor(0, 51, 102);
-            $pdf->Cell(0, 6, 'COMUNA: ' . $comuna, 0, 1, 'L');
-            $pdf->SetTextColor(0, 0, 0);
-            $pdf->Ln(1);
+            $html .= '<tr nobr="true">';
 
-            $spans = $this->agruparJerarquia($filas, $this->boletinNiveles());
-
-            $html = '<table border="0.3" cellpadding="3" style="width:100%; border-color:' . $BORDE . ';">'
-                . $encabezado . '<tbody>';
-
-            foreach ($filas as $idx => $row) {
-                $celdas = $this->boletinFila($row);
-                $color = $this->boletinColorEstado($row);
-                $bgEstado = '#' . substr($color['bg'], 2);
-                $fgEstado = '#' . substr($color['fg'], 2);
-
-                $html .= '<tr>';
-
-                $spanComuna = $spans[$idx]['comuna'] ?? 1;
-                if ($spanComuna > 0) {
-                    $html .= '<td width="' . $columnas[0]['pct'] . '" rowspan="' . $spanComuna . '" align="center"'
-                        . ' style="background-color:' . $SUAVE . '; font-weight:bold;">'
-                        . htmlspecialchars($celdas['comuna'], ENT_QUOTES, 'UTF-8') . '</td>';
-                }
-
-                $spanEst = $spans[$idx]['establecimiento'] ?? 1;
-                if ($spanEst > 0) {
-                    $html .= '<td width="' . $columnas[1]['pct'] . '" rowspan="' . $spanEst . '" align="center"'
-                        . ' style="background-color:' . $SUAVE . ';">'
-                        . htmlspecialchars($celdas['establecimiento'], ENT_QUOTES, 'UTF-8') . '</td>';
-                }
-
-                $spanMes = $spans[$idx]['mes'] ?? 1;
-                if ($spanMes > 0) {
-                    $html .= '<td width="' . $columnas[2]['pct'] . '" rowspan="' . $spanMes . '" align="center"'
-                        . ' style="background-color:' . $SUAVE . ';">'
-                        . htmlspecialchars($celdas['mes'], ENT_QUOTES, 'UTF-8') . '</td>';
-                }
-
-                $html .= '<td width="' . $columnas[3]['pct'] . '" align="center" style="color:' . $NAVY . '; font-weight:bold;">'
-                    . htmlspecialchars($celdas['rem'], ENT_QUOTES, 'UTF-8') . '</td>';
-                $html .= '<td width="' . $columnas[4]['pct'] . '">'
-                    . nl2br(htmlspecialchars($celdas['detalle'], ENT_QUOTES, 'UTF-8')) . '</td>';
-                $html .= '<td width="' . $columnas[5]['pct'] . '" align="center"'
-                    . ' style="background-color:' . $bgEstado . '; color:' . $fgEstado . '; font-weight:bold;">'
-                    . htmlspecialchars($celdas['estado'], ENT_QUOTES, 'UTF-8') . '</td>';
-
-                if ($spanEst > 0) {
-                    $html .= '<td width="' . $columnas[6]['pct'] . '" rowspan="' . $spanEst . '" align="center"'
-                        . ' style="font-weight:bold;">' . $spanEst . '</td>';
-                }
-
-                $html .= '</tr>';
+            $spanComuna = $spans[$idx]['comuna'] ?? 1;
+            if ($spanComuna > 0) {
+                $html .= '<td width="' . $columnas[0]['pct'] . '" rowspan="' . $spanComuna . '" align="center"'
+                    . ' style="background-color:' . $SUAVE . '; font-weight:bold;">'
+                    . htmlspecialchars($celdas['comuna'], ENT_QUOTES, 'UTF-8') . '</td>';
             }
 
-            $html .= '</tbody></table>';
+            $spanEst = $spans[$idx]['establecimiento'] ?? 1;
+            if ($spanEst > 0) {
+                $html .= '<td width="' . $columnas[1]['pct'] . '" rowspan="' . $spanEst . '" align="center"'
+                    . ' style="background-color:' . $SUAVE . ';">'
+                    . htmlspecialchars($celdas['establecimiento'], ENT_QUOTES, 'UTF-8') . '</td>';
+            }
 
-            $pdf->SetFont('helvetica', '', 7);
-            $pdf->writeHTML($html, true, false, false, false, '');
+            $spanMes = $spans[$idx]['mes'] ?? 1;
+            if ($spanMes > 0) {
+                $html .= '<td width="' . $columnas[2]['pct'] . '" rowspan="' . $spanMes . '" align="center"'
+                    . ' style="background-color:' . $SUAVE . ';">'
+                    . htmlspecialchars($celdas['mes'], ENT_QUOTES, 'UTF-8') . '</td>';
+            }
+
+            $html .= '<td width="' . $columnas[3]['pct'] . '" align="center" style="color:' . $NAVY . '; font-weight:bold;">'
+                . htmlspecialchars($celdas['rem'], ENT_QUOTES, 'UTF-8') . '</td>';
+            $html .= '<td width="' . $columnas[4]['pct'] . '">'
+                . nl2br(htmlspecialchars($celdas['detalle'], ENT_QUOTES, 'UTF-8')) . '</td>';
+            $html .= '<td width="' . $columnas[5]['pct'] . '" align="center"'
+                . ' style="background-color:' . $bgEstado . '; color:' . $fgEstado . '; font-weight:bold;">'
+                . htmlspecialchars($celdas['estado'], ENT_QUOTES, 'UTF-8') . '</td>';
+
+            if ($spanEst > 0) {
+                $html .= '<td width="' . $columnas[6]['pct'] . '" rowspan="' . $spanEst . '" align="center"'
+                    . ' style="font-weight:bold;">' . $spanEst . '</td>';
+            }
+
+            $html .= '</tr>';
         }
 
-        // ---- Firma ----
-        $pdf->Ln(8);
-        $pdf->SetFont('helvetica', '', 9);
-        $pdf->Cell(0, 5, '_______________________________', 0, 1, 'R');
-        $pdf->SetFont('helvetica', 'B', 9);
-        $pdf->Cell(0, 5, 'Departamento de Estadistica DEGI', 0, 1, 'R');
-        $pdf->SetFont('helvetica', '', 8);
-        $pdf->Cell(0, 4, 'Servicio de Salud Osorno', 0, 1, 'R');
+        $html .= '</tbody></table>';
 
+        $pdf->SetFont('helvetica', '', 7.5);
+        $pdf->writeHTML($html, true, false, false, false, '');
         $this->prepararSalidaBinaria();
-        return $pdf->Output($filename, $dest);
+        $pdf->Output($filename, $dest);
     }
 
     // ==========================================================
@@ -1550,35 +1566,11 @@ class Exporter
     }
 
     /**
-     * Matriz mensual en PDF (A4 horizontal), con el encabezado institucional del boletin.
+     * Encabezado institucional comun a los PDF (logo, DEGI, linea, titulo,
+     * periodo y fecha de emision). Lo usan la matriz y los reportes simples.
      */
-    public function exportMatrizMensualPDF(array $matriz, array $meta, string $filename, string $dest = 'I')
+    private function pdfEncabezadoInstitucional(\TCPDF $pdf, string $titulo, string $periodo): void
     {
-        self::requerirLibreria('pdf');
-
-        $meses = $matriz['meses'];
-        $titulo = $meta['titulo'] ?? 'Matriz de cumplimiento';
-        $periodo = $meta['periodo'] ?? '';
-
-        $NAVY = self::COLOR_NAVY_HEX;
-        $SUAVE = self::COLOR_SUAVE_HEX;
-        $BORDE = self::COLOR_BORDE_HEX;
-        $VERDE = '#DCF5E7';
-        $ROJO = '#FDE2E2';
-
-        $pdf = new \TCPDF('L', 'mm', 'A4', true, 'UTF-8');
-        $pdf->SetCreator('Sistema de Observaciones REM');
-        $pdf->SetAuthor('Servicio de Salud Osorno');
-        $pdf->SetTitle($titulo . ' - ' . $periodo);
-        $pdf->SetMargins(10, 12, 10);
-        $pdf->SetFooterMargin(12);
-        $pdf->SetAutoPageBreak(true, 16);
-        $pdf->setPrintHeader(false);
-        $pdf->setPrintFooter(true);
-        $pdf->setFooterFont(['helvetica', '', 8]);
-        $pdf->AddPage();
-
-        // ---- Encabezado institucional ----
         $logo = __DIR__ . '/../assets/images/logo-boletin.png';
         if (!file_exists($logo)) {
             $logo = __DIR__ . '/../assets/images/logo.png';
@@ -1607,6 +1599,186 @@ class Exporter
         $pdf->SetFont('helvetica', '', 8);
         $pdf->Cell(0, 4, 'Emitido: ' . date('d/m/Y H:i'), 0, 1, 'C');
         $pdf->Ln(2);
+    }
+
+    /** Etiqueta legible para las columnas que devuelven los reportes. */
+    private function pdfEtiquetaColumna(string $columna): string
+    {
+        $etiquetas = [
+            'id' => 'ID',
+            'nombre' => 'Establecimiento',
+            'nombre_corto' => 'Nombre corto',
+            'codigo_serie' => 'Serie',
+            'tipo_error' => 'Tipo de error',
+            'codigo_hoja' => 'Hoja',
+            'detalle_observacion' => 'Detalle',
+            'total' => 'Total',
+        ];
+
+        if (isset($etiquetas[$columna])) {
+            return $etiquetas[$columna];
+        }
+
+        return ucwords(str_replace('_', ' ', $columna));
+    }
+
+    /** Anchos relativos de las columnas, normalizados a 100%. */
+    private function pdfAnchosColumnas(array $headers): array
+    {
+        $pesos = [];
+        foreach ($headers as $header) {
+            switch ($header) {
+                case 'id':
+                    $pesos[] = 8;
+                    break;
+                case 'codigo_serie':
+                case 'codigo_hoja':
+                    $pesos[] = 16;
+                    break;
+                case 'nombre_corto':
+                    $pesos[] = 30;
+                    break;
+                case 'nombre':
+                    $pesos[] = 42;
+                    break;
+                case 'tipo_error':
+                    $pesos[] = 22;
+                    break;
+                case 'detalle_observacion':
+                    $pesos[] = 40;
+                    break;
+                case 'total':
+                    $pesos[] = 12;
+                    break;
+                default:
+                    $pesos[] = 20;
+                    break;
+            }
+        }
+
+        $suma = array_sum($pesos) ?: 1;
+        $anchos = [];
+        $acumulado = 0.0;
+        $total = count($pesos);
+
+        foreach ($pesos as $i => $peso) {
+            if ($i === $total - 1) {
+                $anchos[] = round(100.0 - $acumulado, 2);
+            } else {
+                $ancho = round($peso / $suma * 100, 2);
+                $anchos[] = $ancho;
+                $acumulado += $ancho;
+            }
+        }
+
+        return $anchos;
+    }
+
+    /**
+     * PDF de un reporte tabular simple (Total Errores, Errores por Serie,
+     * Errores por Hoja): mismas columnas/datos que el Excel, con el encabezado
+     * institucional del reporte Plazo Entrega.
+     */
+    public function exportReporteSimplePDF(array $data, string $filename, array $meta, string $dest = 'I'): void
+    {
+        self::requerirLibreria('pdf');
+
+        $titulo = $meta['titulo'] ?? 'Reporte';
+        $periodo = $meta['periodo'] ?? '';
+        $NAVY = self::COLOR_NAVY_HEX;
+        $BORDE = self::COLOR_BORDE_HEX;
+
+        $pdf = new \TCPDF('P', 'mm', 'A4', true, 'UTF-8');
+        $pdf->SetCreator('Sistema de Observaciones REM');
+        $pdf->SetAuthor('Servicio de Salud Osorno');
+        $pdf->SetTitle($titulo . ' - ' . $periodo);
+        $pdf->SetMargins(10, 12, 10);
+        $pdf->SetFooterMargin(12);
+        $pdf->SetAutoPageBreak(true, 16);
+        $pdf->setPrintHeader(false);
+        $pdf->setPrintFooter(true);
+        $pdf->setFooterFont(['helvetica', '', 8]);
+        $pdf->AddPage();
+
+        $this->pdfEncabezadoInstitucional($pdf, $titulo, $periodo);
+
+        if (empty($data)) {
+            $pdf->SetFont('helvetica', '', 10);
+            $pdf->Cell(0, 10, 'No se encontraron datos para los filtros seleccionados.', 0, 1, 'C');
+            $this->prepararSalidaBinaria();
+            $pdf->Output($filename, $dest);
+            return;
+        }
+
+        $headers = array_keys($data[0]);
+        $anchos = $this->pdfAnchosColumnas($headers);
+        $borde = '1px solid ' . $BORDE;
+        $estiloCab = 'background-color:' . $NAVY . ';color:#FFFFFF;font-weight:bold;border:' . $borde . ';';
+
+        $html = '<table border="0" cellpadding="2" cellspacing="0" style="width:100%;">';
+        $html .= '<thead><tr>';
+        foreach ($headers as $i => $header) {
+            $html .= '<th width="' . $anchos[$i] . '%" align="center" style="' . $estiloCab . '">'
+                . htmlspecialchars($this->pdfEtiquetaColumna($header), ENT_QUOTES, 'UTF-8') . '</th>';
+        }
+        $html .= '</tr></thead><tbody>';
+
+        foreach ($data as $fila) {
+            $html .= '<tr nobr="true">';
+            foreach ($headers as $i => $header) {
+                $valor = isset($fila[$header]) ? (string) $fila[$header] : '';
+                if ($header === 'total') {
+                    $align = 'right';
+                } elseif ($header === 'id') {
+                    $align = 'center';
+                } else {
+                    $align = 'left';
+                }
+                $html .= '<td width="' . $anchos[$i] . '%" align="' . $align . '" style="border:' . $borde . ';">'
+                    . htmlspecialchars($valor, ENT_QUOTES, 'UTF-8') . '</td>';
+            }
+            $html .= '</tr>';
+        }
+
+        $html .= '</tbody></table>';
+
+        $pdf->SetFont('helvetica', '', 9);
+        $pdf->writeHTML($html, true, false, true, false, '');
+        $this->prepararSalidaBinaria();
+        $pdf->Output($filename, $dest);
+    }
+
+    /**
+     * Matriz mensual en PDF (A4 horizontal), con el encabezado institucional del boletin.
+     */
+    public function exportMatrizMensualPDF(array $matriz, array $meta, string $filename, string $dest = 'I')
+    {
+        self::requerirLibreria('pdf');
+
+        $meses = $matriz['meses'];
+        $titulo = $meta['titulo'] ?? 'Matriz de cumplimiento';
+        $periodo = $meta['periodo'] ?? '';
+
+        $NAVY = self::COLOR_NAVY_HEX;
+        $SUAVE = self::COLOR_SUAVE_HEX;
+        $BORDE = self::COLOR_BORDE_HEX;
+        $VERDE = '#DCF5E7';
+        $ROJO = '#FDE2E2';
+
+        $pdf = new \TCPDF('L', 'mm', 'A4', true, 'UTF-8');
+        $pdf->SetCreator('Sistema de Observaciones REM');
+        $pdf->SetAuthor('Servicio de Salud Osorno');
+        $pdf->SetTitle($titulo . ' - ' . $periodo);
+        $pdf->SetMargins(10, 12, 10);
+        $pdf->SetFooterMargin(12);
+        $pdf->SetAutoPageBreak(true, 16);
+        $pdf->setPrintHeader(false);
+        $pdf->setPrintFooter(true);
+        $pdf->setFooterFont(['helvetica', '', 8]);
+        $pdf->AddPage();
+
+        // ---- Encabezado institucional (compartido con los reportes simples) ----
+        $this->pdfEncabezadoInstitucional($pdf, $titulo, $periodo);
 
         if (empty($matriz['filas'])) {
             $pdf->SetFont('helvetica', '', 10);

@@ -298,9 +298,9 @@ ANEXO, 13; el resto entre 5 y 14.
 
 | # | Regla | Cita |
 |---|---|---|
-| R-1 | En las matrices **Plazo de Entrega** y **Uso de Validador**, si el establecimiento registró `SERIE A` en un mes, **solo** se agregan las filas de esa serie (aunque otras series tengan más registros). | `models/Observation.php:1000-1037, 1044-1139`, `config/constants.php:44-46` |
-| R-2 | Si no hay `SERIE A` en ese establecimiento+mes, se agregan **todas** las series registradas (criterio histórico: `MAX` de cada valor). | `models/Observation.php:1008-1022, 1049-1065` |
-| R-3 | La elección es por **establecimiento+mes**, dentro de los filtros y del alcance del rol: el CTE `base` ya aplica usuario registrador, meses, comuna y establecimiento antes de detectar la serie prioritaria. | `models/Observation.php:978-998, 1047-1048` |
+| R-1 | En las matrices **Plazo de Entrega** y **Uso de Validador**, si el establecimiento registró `SERIE A` en un mes, **solo** se agregan las filas de esa serie (aunque otras series tengan más registros). | `models/Observation.php:1000-1053, 1060-1145`, `config/constants.php:44-46` |
+| R-2 | Si no hay `SERIE A` en ese establecimiento+mes, se agregan **todas** las series registradas (criterio histórico: `MAX` de cada valor). | `models/Observation.php:1008-1024, 1060-1083` |
+| R-3 | La elección es por **establecimiento+mes**, dentro de los filtros y del alcance del rol: la subconsulta base ya aplica usuario registrador, meses, comuna y establecimiento antes de detectar la serie prioritaria; el `NOT EXISTS` compara contra las filas del mismo usuario cuando el rol es registrador. | `models/Observation.php:978-998, 1037-1053` |
 
 ---
 

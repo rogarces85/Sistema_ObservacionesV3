@@ -86,6 +86,10 @@ define('DB_USER', $config['user']);
 define('DB_PASS', $config['pass']);
 define('DB_CHARSET', $config['charset']);
 
+// Tiempo maximo (segundos) para establecer la conexion a la BD. Un default de
+// 5s es demasiado agresivo para una BD remota; se puede ajustar por entorno.
+define('DB_TIMEOUT', max(1, (int) (getenv('REM_DB_TIMEOUT') ?: 30)));
+
 // Rutas del sistema
 define('BASE_PATH', dirname(__DIR__));
 define('UPLOAD_PATH', BASE_PATH . '/uploads');

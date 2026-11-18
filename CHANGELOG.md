@@ -47,11 +47,27 @@
   la fila anterior (y generaba un warning en la primera fila).
 
 ### Reportes
+- **Boletín Informativo: PDF igual al Excel**: el PDF usa la misma composición
+  del Excel (logo, servicio/DEGI, título, periodo, resumen ejecutivo, banda
+  cian, tabla continua agrupada por comuna > establecimiento > mes y pie de
+  página con "Página X de Y") en lugar de una sección por comuna.
+- **PDF de Total Errores, Errores por Serie y Errores por Hoja**: exportan la
+  misma tabla que su Excel (mismas columnas y datos) con el encabezado
+  institucional del reporte Plazo Entrega (logo, DEGI, título, periodo y
+  emisión), en A4 vertical. El botón PDF de la cabecera exporta el reporte
+  visible en las cinco pestañas; el PDF Detallado queda accesible por URL
+  directa.
+- **Exportaciones: causa visible y reparación del 500**: la página de aviso y el
+  toast muestran el detalle real (excepción, archivo:línea, reporte y formato);
+  `Exporter` valida `vendor/`, `mbstring`, `zip` y `gd` antes de generar; el
+  timeout de BD es configurable por `REM_DB_TIMEOUT` (default 30s); la constante
+  de serie prioritaria tiene fallback; y las consultas Plazo/Validador dejan de
+  usar CTE (compatibles con MySQL 5.7+/MariaDB 10.1+). `deploy/ftp-files.txt`
+  actualizado con los archivos de la entrega.
 - **PDF de las matrices Plazo/Validador igual al Excel**: el botón de la cabecera
   se adapta a la pestaña ("Exportar PDF") y genera la misma tabla del Excel
   (meses, SI/NO, "Cumple" con porcentaje, fila "Cumplen" y leyenda), con bordes,
-  colores y anchos equivalentes. En las demás pestañas sigue diciendo
-  "PDF Detallado" y exporta el reporte detallado.
+  colores y anchos equivalentes.
 - **SERIE A prioritaria en las matrices Plazo/Validador**: si un establecimiento
   registró SERIE A en el mes, esas dos pestañas cuentan solo esa serie aunque
   existan más registros de otras series. Si no hay SERIE A, se mantiene el

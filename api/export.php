@@ -215,12 +215,36 @@ if (in_array($reportType, $specificReports)) {
 
     $baseName = $reportNames[$reportType];
 
+    // Reportes tabulares que tambien se exportan a PDF con el encabezado
+    // institucional del reporte Plazo Entrega.
+    $pdfReportTypes = ['errores_establecimiento', 'serie_detalle', 'hoja_detalle'];
+    if ($format === 'pdf' && in_array($reportType, $pdfReportTypes, true)) {
+        $periodo = (string) $year;
+        if (count($mesesFiltro) === 1) {
+            $periodo = $mesesFiltro[0] . ' ' . $year;
+        } elseif (count($mesesFiltro) > 1) {
+            $periodo = reset($mesesFiltro) . ' a ' . end($mesesFiltro) . ' ' . $year;
+        }
+
+        $meta = [
+            'titulo' => $exporter->tituloReporte($reportType),
+            'periodo' => $periodo,
+        ];
+        $filename = "{$baseName}_{$year}_{$timestamp}.pdf";
+        $exporter->exportReporteSimplePDF($data, $filename, $meta);
+        exit;
+    }
+
     if ($format === 'excel' || $format === 'xlsx') {
         $filename = "{$baseName}_{$year}_{$timestamp}.xlsx";
         $exporter->exportErroresExcel($data, $filename, $reportType);
-    } else {
-        exportAviso('Formato no disponible', 'Este reporte solo puede exportarse en Excel.', 'format=' . $format, 400);
+        exit;
     }
+
+    $mensajeFormato = in_array($reportType, $pdfReportTypes, true)
+        ? 'Este reporte solo puede exportarse en Excel o PDF.'
+        : 'Este reporte solo puede exportarse en Excel.';
+    exportAviso('Formato no disponible', $mensajeFormato, 'format=' . $format, 400);
     exit;
 }
 
@@ -263,13 +287,22 @@ switch ($format) {
 
 } catch (Throwable $e) {
     // Sin esto, un fallo de TCPDF/PhpSpreadsheet deja la pestaña en blanco.
-    error_log('Error en exportacion (' . ($reportType ?? '?') . '/' . ($format ?? '?') . '): '
-        . $e->getMessage() . ' en ' . $e->getFile() . ':' . $e->getLine());
+    // El detalle se muestra en la pagina de aviso y en el toast del frontend:
+    // sin el, el usuario solo ve "Ocurrio un problema" y no se puede diagnosticar.
+    $detalle = get_class($e) . ': ' . ($e->getMessage() !== '' ? $e->getMessage() : '(sin mensaje)')
+        . ' en ' . basename($e->getFile()) . ':' . $e->getLine()
+        . ' | report_type=' . ($reportType ?? '?')
+        . ' | format=' . ($format ?? '?');
+
+    error_log('Error en exportacion (' . ($reportType ?? '?') . '/' . ($format ?? '?') . ')'
+        . ' user=' . ($_SESSION['user_id'] ?? '?')
+        . ' uri=' . ($_SERVER['REQUEST_URI'] ?? 'cli')
+        . ' | ' . $detalle);
 
     exportAviso(
         'No se pudo generar el archivo',
         'Ocurrió un problema al generar la exportación. Si el problema persiste, informe al administrador del sistema.',
-        $e->getMessage(),
+        $detalle,
         500
     );
 }

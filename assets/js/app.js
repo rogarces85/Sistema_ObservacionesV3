@@ -367,6 +367,17 @@ async function descargarArchivo(url, opciones = {}) {
                 mensaje = (doc.querySelector('.aviso p') || {}).textContent || '';
                 const titulo = (doc.querySelector('.aviso h1') || {}).textContent || '';
                 if (titulo && mensaje) mensaje = titulo + ': ' + mensaje;
+
+                // El detalle tecnico (SQL, vendor, extension) va en .detalle.
+                // En el toast se muestra recortado; completo en la consola.
+                const detalle = (doc.querySelector('.aviso .detalle') || {}).textContent || '';
+                if (detalle) {
+                    console.error('Detalle de la exportación:', detalle);
+                    if (respuesta.status >= 500) {
+                        const detalleCorto = detalle.length > 300 ? detalle.slice(0, 300) + '…' : detalle;
+                        mensaje = mensaje ? mensaje + ' — ' + detalleCorto : detalleCorto;
+                    }
+                }
             }
 
             if (respuesta.status === 401) {
